@@ -1,0 +1,7 @@
+.zig-cache/
+zig-pkg/
+zig-out/
+qualifications/
+docs/
+.DS_Store
+/examples/web/assets
