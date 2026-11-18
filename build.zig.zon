@@ -3,11 +3,18 @@
     .version = "0.0.0",
     .fingerprint = 0xfa08bef3437dc4de, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .flatzz = .{
+            .url = "git+https://github.com/neudinger/flatzz#34d5a454b9bae83493b44e169bbd72e47d80e014",
+            .hash = "flatzz-0.0.0-dyY112s3JgCAA_m0NpMV_qydr6Bk7CN6_K_kjdeRq-VC",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",
         "README.md",
         "draft-vos-cfrg-pqpake-04.html",
+        "schemas",
         "src",
         "tests",
     },

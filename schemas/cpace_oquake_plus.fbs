@@ -1,0 +1,211 @@
+// Native state records for the draft-04 Section 9.5.1 profile. Arrays own
+// their contents. The protocol functions consume and wipe one state at a time.
+// Length fields count bytes in the corresponding bounded in-memory arrays.
+// Registration uses Appendix C.6.
+// https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3
+
+namespace cpace_oquake_plus_schema;
+
+// Appendix B.1 CPace.Init state. The discrete logarithm ya is secret. The
+// public context digest records the context for the local finish check.
+struct CpaceInitiatorState {
+  is_live:bool;
+  discrete_logarithm_ya:[ubyte:32];
+  public_point_Ya:[ubyte:32];
+  public_context_digest:[ubyte:32];
+}
+
+// Appendix B.2 CPace.Respond, including the full intermediate session key.
+struct CpaceResponseState {
+  public_point_Yb:[ubyte:32];
+  established_shared_secret_ISK:[ubyte:64];
+}
+
+// Section 7.1 CPaceOQUAKE.Init state (ctx1), retained public context, and
+// encoded message 1 (Ya). The PRS digest detects changes to the supplied PRS.
+struct HybridClientState {
+  cpace_state:CpaceInitiatorState;
+  public_context:[ubyte:332];  // Local public-context buffer capacity.
+  public_context_len:ushort;
+  prs_digest:[ubyte:32];
+  init_message_bytes:[ubyte:34];
+  init_message_len:ushort;
+}
+
+// Section 8.1.1.1 GenVerifierMaterial output (v, seed). Both are secret.
+struct VerifierMaterial {
+  verifier:[ubyte:32];
+  seed:[ubyte:32];
+}
+
+// Section 8.1.1.1 GenVerifier output.
+struct VerifierRecord {
+  verifier:[ubyte:32];
+  public_key:[ubyte:1216];
+  kem_blind:[ubyte:32];
+}
+
+// Section 8.1.1.2 registration material. The C.6 codec handles the identifiers.
+struct RegistrationMaterial {
+  salt:[ubyte:32];
+  verifier:[ubyte:32];
+  public_key:[ubyte:1216];
+  kem_blind:[ubyte:32];
+}
+
+// Section 8.3.1 state, including the retained CPaceOQUAKE context and material.
+struct ClientInitPrivate {
+  protocol:HybridClientState;
+  material:VerifierMaterial;
+}
+
+// Section 8.3.1 client initiation, with the encoded first message.
+struct InitState {
+  opaque_storage:ClientInitPrivate;
+  init_message_bytes:[ubyte:34];
+  init_message_len:ushort;
+}
+
+// Section 6.1 OQUAKE.Init state. The effective PRS and encoded secret key are
+// secret. The public key contains rho, and the message contains s, T, and rho.
+struct OquakeInitiatorState {
+  effective_password_related_string:[ubyte:32];
+  kem_secret_seeded_sk_bytes:[ubyte:3168];
+  bua_public_key_bytes:[ubyte:1596];
+  public_context:[ubyte:364];  // Local OQUAKE public-context buffer capacity.
+  public_context_len:ushort;
+  initiation2_message_bytes:[ubyte:1660];
+  initiation2_message_len:ushort;
+}
+
+// Sections 6.2 and 6.3 OQUAKE completion outputs.
+struct OquakeResponseState {
+  shared_secret:[ubyte:32];
+  transcript_hash:[ubyte:32];
+  response_message_bytes:[ubyte:1600];
+  response_message_len:ushort;
+}
+
+struct OquakeFinishState {
+  shared_secret:[ubyte:32];
+  transcript_hash:[ubyte:32];
+}
+
+// Section 8.2.1 OQUAKE+.Init retains the verifier seed for confirmation.
+struct OquakePlusInitiator {
+  oquake_state:OquakeInitiatorState;
+  seed:[ubyte:32];
+}
+
+// Section 7.2 CPaceOQUAKE.Respond state (ctx2, key1) and encoded
+// message 2 (Yb, oquake_init). The CPace key is the full 64-byte ISK.
+struct HybridServerState {
+  oquake_state:OquakeInitiatorState;
+  cpace_key:[ubyte:64];
+  response_message_bytes:[ubyte:1694];
+  response_message_len:ushort;
+}
+
+// Section 8.3.2 server response, with the encoded second message.
+struct RespondState {
+  opaque_storage:HybridServerState;
+  response_message_bytes:[ubyte:1694];
+  response_message_len:ushort;
+}
+
+// Sections 7.3 and 7.4 CPaceOQUAKE completion outputs.
+struct HybridClientFinish {
+  client_key:[ubyte:32];
+  transcript_hash:[ubyte:32];
+  finish_message_bytes:[ubyte:1600];
+  finish_message_len:ushort;
+}
+
+struct HybridServerFinish {
+  server_key:[ubyte:32];
+  transcript_hash:[ubyte:32];
+}
+
+// Section 8.3.3 state (SK, th, seed) after CPaceOQUAKE completes on the client.
+struct ClientContinuePrivate {
+  shared_key:[ubyte:32];
+  transcript_hash:[ubyte:32];
+  seed:[ubyte:32];
+}
+
+// Section 8.3.3 client continuation, with encoded message 3 (ct, h).
+struct InitiatorContinueState {
+  opaque_storage:ClientContinuePrivate;
+  continuation_message_bytes:[ubyte:1600];
+  continuation_message_len:ushort;
+}
+
+// Section 8.1.2 PC.Challenge state. The secret confirmation PRK supports
+// derivation of the server key after successful verification.
+// server_confirm is the expected reply, and the stored transcript is th_out.
+struct ServerChallengePrivate {
+  confirmation_key:[ubyte:32];
+  server_confirm:[ubyte:32];
+  transcript_hash:[ubyte:32];
+  message:[ubyte:1184];
+  is_live:bool;
+}
+
+struct ChallengeState {
+  opaque_storage:ServerChallengePrivate;
+}
+
+// Section 8.2.2 OQUAKE+.Respond holds the challenge until verification.
+struct OquakePlusRespond {
+  confirmation:ChallengeState;
+  message:[ubyte:2784];
+  is_live:bool;
+}
+
+// Section 8.3.4 server continuation, with encoded message 4 (enc_c,
+// client_confirm).
+struct ResponderContinueState {
+  confirmation:ChallengeState;
+  continuation_message_bytes:[ubyte:1184];
+  continuation_message_len:ushort;
+}
+
+// Section 8.1.2 PC.Respond output (client_key, server_confirm, th_out).
+struct ClientConfirmation {
+  client_key:[ubyte:32];
+  key_available:bool;
+  response_message_bytes:[ubyte:32];
+  response_message_len:ushort;
+  transcript_hash:[ubyte:32];
+}
+
+// Section 8.2.3 OQUAKE+.Finish returns the client confirmation.
+struct OquakePlusFinish {
+  confirmation:ClientConfirmation;
+}
+
+// Section 8.3.5 client finish, with the encoded fifth message and final hash.
+struct InitiatorFinishState {
+  confirmation:ClientConfirmation;
+  finish_message_bytes:[ubyte:32];
+  finish_message_len:ushort;
+  transcript_hash:[ubyte:32];
+}
+
+// Section 8.1.2 PC.Verify output (server_key, th_out).
+struct ServerVerified {
+  server_key:[ubyte:32];
+  key_available:bool;
+  transcript_hash:[ubyte:32];
+}
+
+// Section 8.2.4 OQUAKE+.Verify returns the authenticated server result.
+struct OquakePlusVerify {
+  confirmation:ServerVerified;
+}
+
+// Section 8.3.6 server finish. Retains the authenticated key and final hash.
+struct ResponderFinishState {
+  confirmation:ServerVerified;
+  transcript_hash:[ubyte:32];
+}

@@ -17,3 +17,9 @@ zvm install 0.17.0
 zvm use 0.17.0
 zig version  # Expected: 0.17.0
 ```
+
+## Run the checks
+
+```sh
+zig build test            # Run protocol tests
+```
