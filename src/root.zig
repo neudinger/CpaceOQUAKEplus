@@ -5,9 +5,27 @@
 /// [§8.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3)
 pub const wipe = @import("wipe.zig").wipe;
 
+/// Client-specific salt generated at registration and reused in later logins.
+/// [§8.1.1.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.1.1.2)
+pub const RegistrationSalt = verifiers.RegistrationSalt;
+
+/// Owns the salt and verifier record. Encode it with `verifiers.encodeRegistration`.
+/// [§8.1.1.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.1.1.2)
+/// [Appendix C.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.6)
+pub const RegistrationState = verifiers.RegistrationMaterial;
+
 /// Identifier for the preferred X25519, ML-BUA-sKEM-1024, and X-Wing profile.
 /// [§9.5.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-9.5.1)
 pub const configuration_identifier = "cpaceoquakeplus-x25519-mlbuaskem1024-xwing";
+
+/// Fixed public domain separation tag for the selected profile's subprotocols.
+/// [§9.5.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-9.5.1)
+pub const domain_separation_tag = verifiers.domain_separation_tag;
+
+/// Verifier derivation and registration record generation and encoding.
+/// [§8.1.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.1.1)
+/// [Appendix C.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.6)
+pub const verifiers = @import("verifiers.zig");
 
 /// Canonical public-context encoding for the session and peer identifiers.
 /// [Appendix C.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.1)

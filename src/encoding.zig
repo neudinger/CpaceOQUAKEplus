@@ -16,9 +16,12 @@
 //! ```
 //!
 //! `encodePublicContext` preserves this encoding and returns a borrowed view
-//! into caller storage. This encoding is distinct from CPace's LEB128 `lv_cat`.
+//! into caller storage. `transcriptHash` implements Section 5's HKDF-SHA-256
+//! transcript binding with two-byte length prefixes, without concatenation
+//! allocations. These encodings are distinct from CPace's LEB128 `lv_cat`.
 //!
 //! https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.1
+//! https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-5
 
 const std = @import("std");
 const errors = @import("error.zig");
@@ -95,4 +98,29 @@ pub fn encodePublicContext(
     }
 
     return out_buffer[0..needed];
+}
+
+/// Section 5 `TH(label, fields...)` with HKDF-SHA-256:
+/// `Extract(DST || "TH-" || label, lv_encode(f_1) || ... || lv_encode(f_n))`.
+/// Each field must fit its two-byte length prefix. Input slices are borrowed
+/// only for this call; the returned hash is owned by the caller.
+pub fn transcriptHash(
+    comptime label: []const u8,
+    fields: []const []const u8,
+) errors.LengthTooLarge![32]u8 {
+    const domain_separation_tag = @import("verifiers.zig").domain_separation_tag;
+
+    for (fields) |field| {
+        if (field.len > std.math.maxInt(u16)) return error.LengthTooLarge;
+    }
+    const salt = domain_separation_tag ++ ("TH-" ++ label);
+    var extractor = std.crypto.auth.hmac.sha2.HmacSha256.init(salt);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&extractor));
+    for (fields) |field| {
+        var prefix: [2]u8 = undefined;
+        std.mem.writeInt(u16, &prefix, @intCast(field.len), .big);
+        extractor.update(&prefix);
+        extractor.update(field);
+    }
+    return extractor.finalResult();
 }

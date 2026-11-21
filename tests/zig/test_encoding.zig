@@ -6,6 +6,35 @@ const max_session_identifier_len = encoding.max_session_identifier_len;
 const max_identity_len = encoding.max_identity_len;
 const max_public_context_len = encoding.max_public_context_len;
 const encodePublicContext = encoding.encodePublicContext;
+const transcriptHash = encoding.transcriptHash;
+
+test "TH matches independently computed HMAC and frames fields unambiguously" {
+    // Python 3 hashlib/hmac, using the Section 9.5.1 DST and Section 5 framing.
+    var expected: [32]u8 = undefined;
+    _ = try std.fmt.hexToBytes(
+        &expected,
+        "4561c612bfba7383f348632365f6b2a60f69a856a6751c60d1753680c9f6f74e",
+    );
+    const actual = try transcriptHash("CPace", &.{
+        "context", &.{ 0, 1, 2 }, "",
+    });
+    try std.testing.expectEqualSlices(u8, &expected, &actual);
+    const first = try transcriptHash("CPace", &.{ "a", "bc" });
+    const second = try transcriptHash("CPace", &.{ "ab", "c" });
+    const label = try transcriptHash("OQUAKE", &.{ "a", "bc" });
+    try std.testing.expect(!std.mem.eql(u8, &first, &second));
+    try std.testing.expect(!std.mem.eql(u8, &first, &label));
+}
+
+test "TH accepts the exact framing limit and rejects a larger field" {
+    const maximum: [65535]u8 = @splat(0);
+    const oversized: [65536]u8 = @splat(0);
+    _ = try transcriptHash("test", &.{&maximum});
+    try std.testing.expectError(
+        error.LengthTooLarge,
+        transcriptHash("test", &.{&oversized}),
+    );
+}
 
 test "EncodePublicContext writes canonical length-prefixed fields" {
     var buffer: [23]u8 = undefined;
