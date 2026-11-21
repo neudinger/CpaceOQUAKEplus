@@ -34,6 +34,14 @@ pub const encoding = @import("encoding.zig");
 /// Zig error sets for protocol operations.
 pub const errors = @import("error.zig");
 
+/// CPace operations using the profile's X25519 and SHA-512 suite.
+/// [Appendix B](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-B)
+pub const cpace = @import("cpace.zig");
+
+/// OQUAKE symmetric post-quantum password-authenticated key exchange.
+/// [§6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-6)
+pub const oquake = @import("oquake.zig");
+
 /// ML-BUA-sKEM-1024 for the selected profile's OQUAKE exchange.
 /// [§4.2.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-4.2.1)
 pub const ml_bua_skem = @import("ml_bua_skem.zig");
