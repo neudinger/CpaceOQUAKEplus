@@ -22,4 +22,5 @@ zig version  # Expected: 0.17.0
 
 ```sh
 zig build test            # Run protocol tests
+zig build test-reference  # Check the independent Kemeleon arithmetic (Python 3)
 ```

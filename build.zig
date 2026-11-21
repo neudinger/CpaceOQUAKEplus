@@ -1,8 +1,20 @@
 //! Defines the Zig package and its tests.
+//! test-reference adds an independent Python check of the Kemeleon arithmetic.
 
 const std = @import("std");
 const Module = std.Build.Module;
+const Compile = std.Build.Step.Compile;
+const LazyPath = std.Build.LazyPath;
+const Step = std.Build.Step;
 const module_name = "CpaceOQUAKEplus";
+const reference_filters: []const []const u8 = &.{
+    "padding interval covers",
+    "sampler storage wipes",
+    "padding selection matches",
+    "padding subtraction propagates",
+    "reduction handles q^n boundary",
+    "secret polynomial inputs match the independent encoding fixture",
+};
 
 pub fn build(builder: *std.Build) void {
     const library = builder.addModule(module_name, .{
@@ -31,11 +43,34 @@ pub fn build(builder: *std.Build) void {
     const tests = builder.step("test", "Run tests");
     const unit = withProtocol(library, "tests/zig/unit.zig");
     library.addImport("test_suites", unit);
-    const run = builder.addRunArtifact(builder.addTest(.{
-        .name = "test",
-        .root_module = unit,
-    }));
-    tests.dependOn(&run.step);
+    const ref_step = builder.step(
+        "test-reference",
+        "Verify ML-BUA-sKEM with independent arithmetic",
+    );
+    inline for (.{
+        .{ "test", unit, &.{}, .{tests} },
+        .{ "ml-bua-skem-reference", unit, reference_filters, .{ref_step} },
+    }) |suite| {
+        const name, const root, const filters, const parents = suite;
+        const run = builder.addRunArtifact(builder.addTest(.{
+            .name = name,
+            .root_module = root,
+            .filters = filters,
+        }));
+        run.setCwd(builder.path("."));
+        inline for (parents) |step| step.dependOn(&run.step);
+    }
+
+    const case_source = "tests/zig/test_ml_bua_skem_cases.zig";
+    const cases = addExe(library, "ml-bua-skem-reference-cases", case_source);
+    const fixture = builder.path("tests/fixtures/ml_bua_skem-pqpake02-reconciled-v1.json");
+    const reference = "tests/python/test_ml_bua_skem_reference.py";
+    scriptTest(ref_step, &.{"python3"}, reference, .{ cases, fixture });
+}
+
+fn addExe(library: *Module, name: []const u8, source: []const u8) *Compile {
+    const root = withProtocol(library, source);
+    return library.owner.addExecutable(.{ .name = name, .root_module = root });
 }
 
 fn withProtocol(library: *Module, source: []const u8) *Module {
@@ -46,4 +81,16 @@ fn withProtocol(library: *Module, source: []const u8) *Module {
         .optimize = library.optimize,
         .imports = &.{.{ .name = module_name, .module = library }},
     });
+}
+
+fn scriptTest(parent: *Step, argv: []const []const u8, source: []const u8, args: anytype) void {
+    const builder = parent.owner;
+    const run = builder.addSystemCommand(argv);
+    run.addFileArg(builder.path(source));
+    inline for (args) |arg| switch (@TypeOf(arg)) {
+        LazyPath => run.addFileArg(arg),
+        *Compile => run.addArtifactArg(arg),
+        else => @compileError("expected a build path or artifact"),
+    };
+    parent.dependOn(&run.step);
 }

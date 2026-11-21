@@ -16,6 +16,10 @@ pub const encoding = @import("encoding.zig");
 /// Zig error sets for protocol operations.
 pub const errors = @import("error.zig");
 
+/// ML-BUA-sKEM-1024 for the selected profile's OQUAKE exchange.
+/// [§4.2.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-4.2.1)
+pub const ml_bua_skem = @import("ml_bua_skem.zig");
+
 /// PQPAKE length-value encoding and CPace length-prefixed concatenation.
 /// [§3.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-3.1)
 /// [Appendix B](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-B)
