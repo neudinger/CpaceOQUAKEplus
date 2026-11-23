@@ -42,6 +42,15 @@ pub const cpace = @import("cpace.zig");
 /// [§6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-6)
 pub const oquake = @import("oquake.zig");
 
+/// CPaceOQUAKE hybrid password-authenticated key exchange.
+/// [§7](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-7)
+pub const cpace_oquake = @import("cpace_oquake.zig");
+
+/// OQUAKE+ augmented exchange and shared password confirmation operations.
+/// [§8.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.2)
+/// [§8.1.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.1.2)
+pub const oquake_plus = @import("oquake_plus.zig");
+
 /// ML-BUA-sKEM-1024 for the selected profile's OQUAKE exchange.
 /// [§4.2.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-4.2.1)
 pub const ml_bua_skem = @import("ml_bua_skem.zig");
