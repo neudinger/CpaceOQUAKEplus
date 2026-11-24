@@ -1,5 +1,43 @@
 //! CPaceOQUAKE+ public API for the preferred PQPAKE draft-04 §9.5.1 profile.
-//! https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-9.5.1
+//! The six §8.3 operations use caller-owned states. Wipe each state after use.
+//! Message lengths count Appendix C.5 payload bytes.
+//! https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3
+
+const cpace_oquake_plus = @import("cpace_oquake_plus.zig");
+const protocol_schema = @import("protocol_schema");
+
+/// Derives the client verifier material and starts CPaceOQUAKE, producing `msg1`.
+/// [§8.3.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.1)
+pub const init = cpace_oquake_plus.init;
+
+/// Starts CPaceOQUAKE with the registered verifier and produces `msg2`.
+/// [§8.3.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.2)
+pub const respond = cpace_oquake_plus.respond;
+
+/// Processes `msg2`, completes the client's CPaceOQUAKE step, and produces `msg3`.
+/// [§8.3.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.3)
+pub const initiatorContinue = cpace_oquake_plus.initiatorContinue;
+
+/// Processes `msg3` and produces the password confirmation challenge in `msg4`.
+/// [§8.3.4](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.4)
+pub const responderContinue = cpace_oquake_plus.responderContinue;
+
+/// Verifies the server's challenge and produces the client key, transcript hash, and `msg5`.
+/// [§8.3.5](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.5)
+pub const initiatorFinish = cpace_oquake_plus.initiatorFinish;
+
+/// Verifies `msg5` and makes the server key and transcript hash available in the finish state.
+/// [§8.3.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.6)
+pub const responderFinish = cpace_oquake_plus.responderFinish;
+
+/// Transfers the authenticated key once and erases the key bytes in the finish state.
+/// [§8.3.5](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.5)
+/// [§8.3.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.6)
+pub const takeKey = cpace_oquake_plus.takeKey;
+
+/// Authenticated session key returned by `takeKey`. Wipe after use.
+/// [§9.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-9.1)
+pub const SessionKey = oquake_plus.SessionKey;
 
 /// Library helper that erases a caller-owned protocol state, including its padding.
 /// [§8.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3)
@@ -13,6 +51,30 @@ pub const RegistrationSalt = verifiers.RegistrationSalt;
 /// [§8.1.1.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.1.1.2)
 /// [Appendix C.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.6)
 pub const RegistrationState = verifiers.RegistrationMaterial;
+
+/// Client state after `init`, with the encoded `msg1`.
+/// [§8.3.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.1)
+pub const InitState = protocol_schema.InitState;
+
+/// Server state after `respond`, with the encoded `msg2`.
+/// [§8.3.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.2)
+pub const RespondState = protocol_schema.RespondState;
+
+/// Client state for password confirmation, with the encoded `msg3`.
+/// [§8.3.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.3)
+pub const InitiatorContinueState = protocol_schema.InitiatorContinueState;
+
+/// Server challenge state for verifying `msg5`, with the encoded `msg4`.
+/// [§8.3.4](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.4)
+pub const ResponderContinueState = protocol_schema.ResponderContinueState;
+
+/// Client finish state with the authenticated key, transcript hash, and encoded `msg5`.
+/// [§8.3.5](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.5)
+pub const InitiatorFinishState = protocol_schema.InitiatorFinishState;
+
+/// Server finish state with the authenticated key and transcript hash.
+/// [§8.3.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.6)
+pub const ResponderFinishState = protocol_schema.ResponderFinishState;
 
 /// Identifier for the preferred X25519, ML-BUA-sKEM-1024, and X-Wing profile.
 /// [§9.5.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-9.5.1)
@@ -59,3 +121,8 @@ pub const ml_bua_skem = @import("ml_bua_skem.zig");
 /// [§3.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-3.1)
 /// [Appendix B](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-B)
 pub const length_value = @import("length_value.zig");
+
+comptime {
+    // Register the handshake tests that exercise private declarations.
+    if (@import("builtin").is_test) _ = cpace_oquake_plus;
+}

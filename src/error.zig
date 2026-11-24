@@ -41,3 +41,7 @@ pub const VerifyConfirmation = InvalidState || InvalidMessage || Authentication;
 pub const OquakePlusInit = VerifierMaterial || OquakeInit;
 pub const OquakePlusRespond = OquakeRespond || Challenge;
 pub const OquakePlusFinish = OquakeFinish || RespondToChallenge;
+
+pub const CpaceOquakePlusInit = VerifierMaterial || CpaceOquakeStart;
+pub const ResponderContinue = OquakeFinish || Challenge;
+pub const InitiatorFinish = InvalidState || RespondToChallenge;
