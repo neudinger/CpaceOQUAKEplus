@@ -8,6 +8,7 @@ const fixtures = @import("draft04_fixtures.zig");
 
 comptime {
     _ = @import("test_handshake_frame.zig");
+    _ = @import("test_peer_exchange.zig");
 }
 
 const expectEqualSlices = std.testing.expectEqualSlices;

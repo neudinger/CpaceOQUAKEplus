@@ -110,6 +110,11 @@ pub const encoding = @import("encoding.zig");
 /// [Appendix D](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-D)
 pub const handshake_frame = @import("handshake_frame.zig");
 
+/// `Initiator` and `Responder` steps for registration and login with caller-owned states.
+/// [§8.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3)
+/// [Appendix C.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.6)
+pub const peer = @import("peer.zig");
+
 /// Zig error sets for protocol operations and transport validation.
 /// [§8.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3)
 /// [Appendix D](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-D)
