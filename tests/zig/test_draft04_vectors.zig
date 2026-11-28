@@ -6,6 +6,10 @@ const std = @import("std");
 const protocol = @import("CpaceOQUAKEplus");
 const fixtures = @import("draft04_fixtures.zig");
 
+comptime {
+    _ = @import("test_handshake_frame.zig");
+}
+
 const expectEqualSlices = std.testing.expectEqualSlices;
 const verifiers = protocol.verifiers;
 

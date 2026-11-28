@@ -1,4 +1,4 @@
-//! Error sets for registration and the draft-04 handshake operations.
+//! Error sets for framing, registration, and the draft-04 handshake operations.
 
 const std = @import("std");
 
@@ -10,6 +10,8 @@ pub const EncodePublicContext = BufferTooSmall || error{ SidTooLong, IdentityToo
 
 pub const InvalidState = error{InvalidState};
 pub const InvalidMessage = error{InvalidMessage};
+pub const InvalidFrame = error{InvalidFrame};
+pub const EncodeFrame = @import("flatzz").BuildError;
 pub const ContextTooLong = std.crypto.errors.ContextTooLongError;
 pub const SecureEntropy = std.Io.RandomSecureError;
 const ContextMismatch = error{ContextMismatch};

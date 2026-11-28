@@ -1,10 +1,11 @@
 //! CPaceOQUAKE+ public API for the preferred PQPAKE draft-04 §9.5.1 profile.
 //! The six §8.3 operations use caller-owned states. Wipe each state after use.
-//! Message lengths count Appendix C.5 payload bytes.
+//! Message lengths count Appendix C.5 payload bytes. `handshake_frame` adds transport framing.
 //! https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3
 
 const cpace_oquake_plus = @import("cpace_oquake_plus.zig");
 const protocol_schema = @import("protocol_schema");
+const handshake_schema = @import("handshake_schema");
 
 /// Derives the client verifier material and starts CPaceOQUAKE, producing `msg1`.
 /// [§8.3.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.1)
@@ -76,6 +77,18 @@ pub const InitiatorFinishState = protocol_schema.InitiatorFinishState;
 /// [§8.3.6](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3.6)
 pub const ResponderFinishState = protocol_schema.ResponderFinishState;
 
+/// Local FlatBuffers envelope for one Appendix C.5 authentication message.
+/// [Appendix D](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-D)
+pub const HandshakeFrame = handshake_schema.HandshakeFrame;
+
+/// Local frame tags identifying `msg1` through `msg5`.
+/// [§8.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3)
+pub const Phase = handshake_schema.Phase;
+
+/// Application preflight with the registration salt, session ID, and server identifier.
+/// [§8.1.1.2](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.1.1.2)
+pub const LoginStart = handshake_schema.LoginStart;
+
 /// Identifier for the preferred X25519, ML-BUA-sKEM-1024, and X-Wing profile.
 /// [§9.5.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-9.5.1)
 pub const configuration_identifier = "cpaceoquakeplus-x25519-mlbuaskem1024-xwing";
@@ -93,7 +106,13 @@ pub const verifiers = @import("verifiers.zig");
 /// [Appendix C.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.1)
 pub const encoding = @import("encoding.zig");
 
-/// Zig error sets for protocol operations.
+/// Local size-prefixed FlatBuffers codec for Appendix C.5 authentication messages.
+/// [Appendix D](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-D)
+pub const handshake_frame = @import("handshake_frame.zig");
+
+/// Zig error sets for protocol operations and transport validation.
+/// [§8.3](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#section-8.3)
+/// [Appendix D](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-D)
 pub const errors = @import("error.zig");
 
 /// CPace operations using the profile's X25519 and SHA-512 suite.

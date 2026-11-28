@@ -30,17 +30,24 @@ pub fn build(builder: *std.Build) void {
     });
     if (builder.graph.needed_lazy_dependencies.count() != 0) return;
     const runtime = flatzz.module("flatzz");
-    const generate = builder.addRunArtifact(flatzz.artifact("flatzz"));
-    generate.addArgs(&.{ "--zig", "--depfile" });
-    _ = generate.addDepFileOutputArg2("protocol_schema.d", .{});
-    generate.addFileArg(builder.path("schemas/cpace_oquake_plus.fbs"));
-    const source = generate.captureStdOut(.{ .basename = "protocol_schema.zig" });
-    library.addAnonymousImport("protocol_schema", .{
-        .root_source_file = source,
-        .imports = &.{.{ .name = "flatzz", .module = runtime }},
-    });
+    library.addImport("flatzz", runtime);
+    inline for (.{
+        .{ .name = "protocol_schema", .path = "schemas/cpace_oquake_plus.fbs" },
+        .{ .name = "handshake_schema", .path = "schemas/handshake_frame.fbs" },
+    }) |schema| {
+        const generate = builder.addRunArtifact(flatzz.artifact("flatzz"));
+        generate.addArgs(&.{ "--zig", "--depfile" });
+        _ = generate.addDepFileOutputArg2(schema.name ++ ".d", .{});
+        generate.addFileArg(builder.path(schema.path));
+        const source = generate.captureStdOut(.{ .basename = schema.name ++ ".zig" });
+        library.addAnonymousImport(schema.name, .{
+            .root_source_file = source,
+            .imports = &.{.{ .name = "flatzz", .module = runtime }},
+        });
+    }
 
     const vectors = withProtocol(library, "tests/zig/test_draft04_vectors.zig");
+    vectors.addImport("flatzz", runtime);
     const tests = builder.step("test", "Run tests");
     const unit = withProtocol(library, "tests/zig/unit.zig");
     library.addImport("test_suites", unit);
@@ -64,8 +71,8 @@ pub fn build(builder: *std.Build) void {
         inline for (parents) |step| step.dependOn(&run.step);
     }
 
-    const case_source = "tests/zig/test_ml_bua_skem_cases.zig";
-    const cases = addExe(library, "ml-bua-skem-reference-cases", case_source);
+    const source = "tests/zig/test_ml_bua_skem_cases.zig";
+    const cases = addExe(library, "ml-bua-skem-reference-cases", source);
     const fixture = builder.path("tests/fixtures/ml_bua_skem-pqpake02-reconciled-v1.json");
     const reference = "tests/python/test_ml_bua_skem_reference.py";
     scriptTest(ref_step, &.{"python3"}, reference, .{ cases, fixture });

@@ -1,0 +1,25 @@
+namespace cpace_oquake_plus_schema;
+
+// Optional Appendix D transport. A frame carries exactly one public message.
+enum Phase : ubyte {
+  Unspecified = 0,
+  ClientInit = 1,
+  ServerRespond = 2,
+  ClientContinue = 3,
+  ServerContinue = 4,
+  ClientFinish = 5
+}
+
+table HandshakeFrame {
+  phase:Phase = Unspecified;
+  payload:[ubyte] (required);
+}
+
+// Optional salt delivery before msg1, draft-04 Section 8.1.1.2.
+table LoginStart {
+  salt:[ubyte] (required);
+  session_identifier:[ubyte] (required);
+  server_identifier:string (required);
+}
+
+root_type HandshakeFrame;

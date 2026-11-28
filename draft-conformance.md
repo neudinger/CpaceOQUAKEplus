@@ -14,3 +14,4 @@ This report covers the preferred profile in [PQPAKE draft-04 §9.5.1](https://da
 **Local limits**
 
 - Public context allows 64 bytes for the session ID and 128 per identity, or 332 bytes including length prefixes. [Appendix C.1](https://datatracker.ietf.org/doc/html/draft-vos-cfrg-pqpake-04#appendix-C.1) permits larger fields.
+- Optional transport frames preserve the draft message bytes and have a local limit of 1,744 bytes.
