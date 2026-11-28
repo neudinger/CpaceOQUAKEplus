@@ -40,6 +40,7 @@ pub fn build(builder: *std.Build) void {
         .imports = &.{.{ .name = "flatzz", .module = runtime }},
     });
 
+    const vectors = withProtocol(library, "tests/zig/test_draft04_vectors.zig");
     const tests = builder.step("test", "Run tests");
     const unit = withProtocol(library, "tests/zig/unit.zig");
     library.addImport("test_suites", unit);
@@ -50,6 +51,8 @@ pub fn build(builder: *std.Build) void {
     inline for (.{
         .{ "test", unit, &.{}, .{tests} },
         .{ "ml-bua-skem-reference", unit, reference_filters, .{ref_step} },
+        // Published draft-04 vectors exercise production scrypt and every message.
+        .{ "draft04-vectors", vectors, &.{}, .{ tests, ref_step } },
     }) |suite| {
         const name, const root, const filters, const parents = suite;
         const run = builder.addRunArtifact(builder.addTest(.{
@@ -57,7 +60,7 @@ pub fn build(builder: *std.Build) void {
             .root_module = root,
             .filters = filters,
         }));
-        run.setCwd(builder.path("."));
+        if (root == unit) run.setCwd(builder.path("."));
         inline for (parents) |step| step.dependOn(&run.step);
     }
 

@@ -1,6 +1,6 @@
 # CPaceOQUAKE+
 
-A password-authenticated key exchange library for stock Zig 0.17.0.
+A password-authenticated key exchange library for stock Zig 0.17.0. It implements the preferred CPaceOQUAKE+ profile from [PQPAKE draft-04 §9.5.1](draft-vos-cfrg-pqpake-04.html#section-9.5.1). See [draft conformance](draft-conformance.md) for implementation limits and verification results.
 
 ## Install Zig 0.17.0 with zvm
 
@@ -22,5 +22,5 @@ zig version  # Expected: 0.17.0
 
 ```sh
 zig build test            # Run protocol tests
-zig build test-reference  # Check the independent Kemeleon arithmetic (Python 3)
+zig build test-reference  # Draft vectors and independent arithmetic checks (Python 3)
 ```
