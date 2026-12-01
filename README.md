@@ -18,9 +18,16 @@ zvm use 0.17.0
 zig version  # Expected: 0.17.0
 ```
 
+## Build the bindings
+
+```sh
+zig build c-api        # Install the native library and C header
+```
+
 ## Run the checks
 
 ```sh
 zig build test            # Run protocol tests
 zig build test-reference  # Draft vectors and independent arithmetic checks (Python 3)
+zig build test-c-api      # Native C and Python integration tests (Python 3)
 ```

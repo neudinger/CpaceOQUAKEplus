@@ -7,6 +7,7 @@ const Compile = std.Build.Step.Compile;
 const LazyPath = std.Build.LazyPath;
 const Step = std.Build.Step;
 const module_name = "CpaceOQUAKEplus";
+const artifact_prefix = "cpace_oquake_plus";
 const reference_filters: []const []const u8 = &.{
     "padding interval covers",
     "sampler storage wipes",
@@ -23,14 +24,16 @@ pub fn build(builder: *std.Build) void {
         .optimize = builder.standardOptimizeOption(.{}),
     });
 
-    const flatzz = builder.dependency("flatzz", .{
-        .target = library.resolved_target.?,
-        .optimize = library.optimize.?,
-        .@"schema-tools" = true,
-    });
+    const flatzz = flatzzFor(.schema_tools, library);
     if (builder.graph.needed_lazy_dependencies.count() != 0) return;
+    const host = releaseRoot(library, builder.graph.host);
     const runtime = flatzz.module("flatzz");
-    library.addImport("flatzz", runtime);
+    const roots = [_]*Module{ library, host };
+    const runtimes = [_]*Module{
+        runtime,
+        flatzzFor(.runtime, host).module("flatzz"),
+    };
+    for (roots, runtimes) |root, flatzz_runtime| root.addImport("flatzz", flatzz_runtime);
     inline for (.{
         .{ .name = "protocol_schema", .path = "schemas/cpace_oquake_plus.fbs" },
         .{ .name = "handshake_schema", .path = "schemas/handshake_frame.fbs" },
@@ -40,11 +43,17 @@ pub fn build(builder: *std.Build) void {
         _ = generate.addDepFileOutputArg2(schema.name ++ ".d", .{});
         generate.addFileArg(builder.path(schema.path));
         const source = generate.captureStdOut(.{ .basename = schema.name ++ ".zig" });
-        library.addAnonymousImport(schema.name, .{
+        for (roots, runtimes) |root, flatzz_runtime| root.addAnonymousImport(schema.name, .{
             .root_source_file = source,
-            .imports = &.{.{ .name = "flatzz", .module = runtime }},
+            .imports = &.{.{ .name = "flatzz", .module = flatzz_runtime }},
         });
     }
+
+    const native_peer = addExe(library, "ffi-peer-test", "tests/zig/wasm_peer.zig");
+    const generator = addExe(host, "generate-bindings", "bindings/generate.zig");
+    const generate = builder.addRunArtifact(generator);
+    const header = generate.addOutputFileArg(artifact_prefix ++ ".h");
+    addNativeBinding(library, native_peer, header);
 
     const vectors = withProtocol(library, "tests/zig/test_draft04_vectors.zig");
     vectors.addImport("flatzz", runtime);
@@ -78,9 +87,25 @@ pub fn build(builder: *std.Build) void {
     scriptTest(ref_step, &.{"python3"}, reference, .{ cases, fixture });
 }
 
+fn releaseRoot(library: *Module, target: std.Build.ResolvedTarget) *Module {
+    return library.owner.createModule(.{
+        .root_source_file = library.root_source_file,
+        .target = target,
+        .optimize = .ReleaseSafe,
+    });
+}
+
 fn addExe(library: *Module, name: []const u8, source: []const u8) *Compile {
     const root = withProtocol(library, source);
     return library.owner.addExecutable(.{ .name = name, .root_module = root });
+}
+
+fn flatzzFor(comptime mode: enum { schema_tools, runtime }, root: *Module) *std.Build.Dependency {
+    return root.owner.dependency("flatzz", .{
+        .target = root.resolved_target.?,
+        .optimize = root.optimize.?,
+        .@"schema-tools" = mode == .schema_tools,
+    });
 }
 
 fn withProtocol(library: *Module, source: []const u8) *Module {
@@ -91,6 +116,34 @@ fn withProtocol(library: *Module, source: []const u8) *Module {
         .optimize = library.optimize,
         .imports = &.{.{ .name = module_name, .module = library }},
     });
+}
+
+fn addNativeBinding(library: *Module, peer: *Compile, header: LazyPath) void {
+    const builder = library.owner;
+    const artifact = builder.addLibrary(.{
+        .name = artifact_prefix,
+        .root_module = withProtocol(library, "bindings/abi/c_exports.zig"),
+        .linkage = .dynamic,
+    });
+    artifact.root_module.link_libc = true;
+    artifact.installHeader(header, artifact_prefix ++ ".h");
+    const install = builder.step("c-api", "Install the native C library and header");
+    install.dependOn(&builder.addInstallArtifact(artifact, .{}).step);
+
+    const tests = builder.step("test-c-api", "Test the native API from C and Python");
+    const python_cmd = &.{ "python3", "-B" };
+    scriptTest(tests, python_cmd, "tests/python/test_c_api.py", .{ artifact, peer });
+    const smoke = builder.createModule(.{
+        .target = library.resolved_target,
+        .optimize = library.optimize,
+    });
+    smoke.addCSourceFile(.{
+        .file = builder.path("tests/c/test_c_api.c"),
+        .flags = &.{ "-std=c99", "-Wall", "-Wextra", "-Werror" },
+    });
+    smoke.linkLibrary(artifact);
+    const smoke_test = builder.addExecutable(.{ .name = "c-api-test", .root_module = smoke });
+    tests.dependOn(&builder.addRunArtifact(smoke_test).step);
 }
 
 fn scriptTest(parent: *Step, argv: []const []const u8, source: []const u8, args: anytype) void {
