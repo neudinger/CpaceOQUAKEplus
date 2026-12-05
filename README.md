@@ -22,6 +22,8 @@ zig version  # Expected: 0.17.0
 
 ```sh
 zig build c-api        # Install the native library, C header and Python binding
+zig build wasm-client  # Install the initiator Wasm module and JavaScript binding
+zig build wasm-server  # Install the responder Wasm module and createResponder() binding
 ```
 
 ## Run the checks
@@ -30,4 +32,5 @@ zig build c-api        # Install the native library, C header and Python binding
 zig build test            # Run protocol tests
 zig build test-reference  # Draft vectors and independent arithmetic checks (Python 3)
 zig build test-c-api      # Native C and Python integration tests (Python 3)
+zig build test-wasm       # Wasm role and native interoperability tests (Node.js 22+)
 ```

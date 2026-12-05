@@ -17,14 +17,17 @@ const records = .{
 };
 
 const header = renderHeader();
+const wasm_runtime = definitions("export const {s} = {d};\n") ++ "\n" ++
+    @embedFile("wasm-runtime.mjs.in");
 const python_binding = definitions("{s} = {d}\n") ++ "\n" ++ @embedFile("cpace_oquake_plus.py.in");
 
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len != 3) return error.InvalidArguments;
+    if (args.len != 4) return error.InvalidArguments;
     const dir = std.Io.Dir.cwd();
     try dir.writeFile(init.io, .{ .sub_path = args[1], .data = header });
-    try dir.writeFile(init.io, .{ .sub_path = args[2], .data = python_binding });
+    try dir.writeFile(init.io, .{ .sub_path = args[2], .data = wasm_runtime });
+    try dir.writeFile(init.io, .{ .sub_path = args[3], .data = python_binding });
 }
 
 fn definitions(comptime format: []const u8) []const u8 {

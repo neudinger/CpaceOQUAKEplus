@@ -210,6 +210,11 @@ const ServerState = struct {
     }
 };
 
+comptime {
+    // Wasm callers can place the state at the start of a new memory page.
+    std.debug.assert((64 * 1024) % @alignOf(ServerState) == 0);
+}
+
 fn inputBytes(ptr: ?[*]const u8, len: usize, limit: usize) ?[]const u8 {
     if (len > limit) return null;
     if (len == 0) return "";

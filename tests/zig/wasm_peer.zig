@@ -1,5 +1,5 @@
-//! Native Zig responder for ABI interoperability tests. The private test pipes
-//! add a u16 little-endian length before each unchanged protocol packet.
+//! Native responder for the mixed-target test. The private test pipes add a u16
+//! little-endian length before each unchanged protocol packet.
 const std = @import("std");
 const protocol = @import("CpaceOQUAKEplus");
 

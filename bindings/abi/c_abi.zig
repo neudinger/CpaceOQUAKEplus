@@ -1,10 +1,12 @@
 //! Layout shared by the C exports and the binding generator.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const protocol = @import("CpaceOQUAKEplus");
 const framing = protocol.handshake_frame;
 
-pub const EntropySource = std.Io.Threaded;
+pub const EntropySource = if (builtin.target.cpu.arch == .wasm32 and
+    builtin.target.os.tag == .freestanding) @import("wasm_entropy.zig") else std.Io.Threaded;
 
 pub const shared_functions = .{
     .cpace_wipe = .{ &wipe, .{ "ptr", "len" } },

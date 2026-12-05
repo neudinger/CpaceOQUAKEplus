@@ -27,11 +27,14 @@ pub fn build(builder: *std.Build) void {
 
     const flatzz = flatzzFor(.schema_tools, library);
     if (builder.graph.needed_lazy_dependencies.count() != 0) return;
+    const wasm32 = builder.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+    const wasm = releaseRoot(library, wasm32);
     const host = releaseRoot(library, builder.graph.host);
     const runtime = flatzz.module("flatzz");
-    const roots = [_]*Module{ library, host };
+    const roots = [_]*Module{ library, wasm, host };
     const runtimes = [_]*Module{
         runtime,
+        flatzzFor(.runtime, wasm).module("flatzz"),
         flatzzFor(.runtime, host).module("flatzz"),
     };
     for (roots, runtimes) |root, flatzz_runtime| root.addImport("flatzz", flatzz_runtime);
@@ -54,8 +57,10 @@ pub fn build(builder: *std.Build) void {
     const generator = addExe(host, "generate-bindings", "bindings/generate.zig");
     const generate = builder.addRunArtifact(generator);
     const header = generate.addOutputFileArg(artifact_prefix ++ ".h");
+    const runtime_js = generate.addOutputFileArg("wasm-runtime.mjs");
     const python = generate.addOutputFileArg(python_module);
     addNativeBinding(library, native_peer, header, python);
+    addWasmBindings(wasm, native_peer, runtime_js);
 
     const vectors = withProtocol(library, "tests/zig/test_draft04_vectors.zig");
     vectors.addImport("flatzz", runtime);
@@ -120,11 +125,20 @@ fn withProtocol(library: *Module, source: []const u8) *Module {
     });
 }
 
+fn abiRoot(library: *Module, roles: struct { client: bool, server: bool }) *Module {
+    const root = withProtocol(library, "bindings/abi/c_exports.zig");
+    const options = library.owner.addOptions();
+    options.addOption(bool, "client", roles.client);
+    options.addOption(bool, "server", roles.server);
+    root.addOptions("build_options", options);
+    return root;
+}
+
 fn addNativeBinding(library: *Module, peer: *Compile, header: LazyPath, python: LazyPath) void {
     const builder = library.owner;
     const artifact = builder.addLibrary(.{
         .name = artifact_prefix,
-        .root_module = withProtocol(library, "bindings/abi/c_exports.zig"),
+        .root_module = abiRoot(library, .{ .client = true, .server = true }),
         .linkage = .dynamic,
     });
     artifact.root_module.link_libc = true;
@@ -148,6 +162,63 @@ fn addNativeBinding(library: *Module, peer: *Compile, header: LazyPath, python: 
     smoke.linkLibrary(artifact);
     const smoke_test = builder.addExecutable(.{ .name = "c-api-test", .root_module = smoke });
     tests.dependOn(&builder.addRunArtifact(smoke_test).step);
+}
+
+fn addWasm(library: *Module, comptime role: enum { client, server }, js_files: []const *Step) *Compile {
+    const builder = library.owner;
+    const target = @tagName(role);
+    const name = artifact_prefix ++ "_" ++ target;
+    const root = abiRoot(library, .{ .client = role == .client, .server = role == .server });
+    const artifact = builder.addExecutable(.{ .name = name, .root_module = root });
+    root.strip = true;
+    const client = .{
+        "cpace_register", "cpace_init", "cpace_advance", "cpace_finish", "cpace_take_key",
+    };
+    const server = .{
+        "cpace_server_size",   "cpace_server_alignment", "cpace_server_register",
+        "cpace_server_start",  "cpace_server_respond",   "cpace_server_advance",
+        "cpace_server_finish",
+    };
+    root.export_symbol_names = &(switch (role) {
+        .client => client,
+        .server => server,
+    } ++ .{"cpace_wipe"});
+    artifact.entry = .disabled;
+    artifact.export_memory = true;
+    artifact.stack_size = 1024 * 1024;
+    artifact.max_memory = 40 * 1024 * 1024;
+
+    const install = builder.step("wasm-" ++ target, "Install the Wasm " ++ target ++ " bindings");
+    install.dependOn(&builder.addInstallArtifact(artifact, .{
+        .dest_dir = .{ .override = .{ .custom = "wasm" } },
+    }).step);
+    for (js_files) |file| install.dependOn(file);
+    return artifact;
+}
+
+fn addWasmBindings(library: *Module, native_peer: *Compile, runtime: LazyPath) void {
+    const builder = library.owner;
+    const js_dir = artifact_prefix ++ "/";
+    const shared = &builder.addInstallFile(runtime, "wasm/" ++ js_dir ++ "wasm-runtime.mjs").step;
+    // Node resolves ./wasm-runtime.mjs relative to each wrapper.
+    const stage = builder.addWriteFiles();
+    _ = stage.addCopyFile(runtime, js_dir ++ "wasm-runtime.mjs");
+    const client_js = builder.path("bindings/client.mjs");
+    const server_js = builder.path("bindings/server.mjs");
+    const client_install = &builder.addInstallFile(client_js, "wasm/" ++ js_dir ++ "client.mjs").step;
+    const server_install = &builder.addInstallFile(server_js, "wasm/" ++ js_dir ++ "server.mjs").step;
+    const client = addWasm(library, .client, &.{ shared, client_install });
+    const server = addWasm(library, .server, &.{ shared, server_install });
+
+    const test_client = stage.addCopyFile(client_js, js_dir ++ "client.mjs");
+    const test_server = stage.addCopyFile(server_js, js_dir ++ "server.mjs");
+    const tests = builder.step("test-wasm", "Test Wasm roles and native server interoperability");
+    scriptTest(tests, &.{"node"}, "tests/javascript/test_wasm.mjs", .{
+        test_client, client, native_peer,
+    });
+    scriptTest(tests, &.{"node"}, "tests/javascript/test_wasm_roles.mjs", .{
+        test_client, test_server, client, server,
+    });
 }
 
 fn scriptTest(parent: *Step, argv: []const []const u8, source: []const u8, args: anytype) void {

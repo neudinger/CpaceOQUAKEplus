@@ -1,0 +1,85 @@
+export const empty = new Uint8Array(0);
+export const pageSize = 64 * 1024;
+export const identityLimit = CPACE_MAX_IDENTITY_LEN;
+export const secretContextLimit = CPACE_MAX_SECRET_CONTEXT_LEN;
+const entropySize = 32; // host.entropy32
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+const arrayKind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+export const byteLength = Object.getOwnPropertyDescriptor(typedArray, "byteLength").get;
+const byteBuffer = Object.getOwnPropertyDescriptor(typedArray, "buffer").get;
+const byteOffset = Object.getOwnPropertyDescriptor(typedArray, "byteOffset").get;
+
+export function bytes(value, name) {
+  if (arrayKind.call(value) !== "Uint8Array") throw new TypeError(`${name} must be a Uint8Array`);
+  return value;
+}
+
+export function fail(code, message) {
+  throw Object.assign(new Error(message), { code });
+}
+
+export function copyIdentity(value, name) {
+  const source = bytes(value, name);
+  const length = byteLength.call(source);
+  if (length > identityLimit) fail(1, `${name} exceeds the identity limit`);
+  const result = new Uint8Array(length);
+  result.set(source);
+  return result;
+}
+
+// Each role instantiates its own memory and uses the same entropy import.
+export async function instantiateWasm(source, instantiate, role) {
+  const peer = { role, wasm: undefined, entropyFailed: false, busy: false, closed: false };
+  const instantiated = await instantiate(source, {
+    host: {
+      entropy32(ptr) {
+        try {
+          globalThis.crypto.getRandomValues(new Uint8Array(peer.wasm.memory.buffer, ptr >>> 0, entropySize));
+          return 0;
+        } catch {
+          peer.entropyFailed = true;
+          return 1;
+        }
+      },
+    },
+  });
+  peer.wasm = (instantiated.instance ?? instantiated).exports;
+  return peer;
+}
+
+// Traps can skip Zig's defers. Erase the retired instance's linear memory.
+export function retireWasm(peer) {
+  const active = peer?.wasm;
+  if (!active) return;
+  peer.wasm = undefined;
+  try {
+    new Uint8Array(active.memory.buffer).fill(0);
+  } catch {
+    // Preserve the original error if cleanup fails.
+  }
+}
+
+export function requireWasm(peer) {
+  const { wasm, role } = peer;
+  if (!wasm) throw new Error(peer.closed ? `Wasm ${role} is closed` : `Wasm ${role} is unusable after a trap`);
+  if (peer.busy) fail(2, `Invalid ${role} state`);
+  return wasm;
+}
+
+export function runWasm(peer, eraseInputs, call) {
+  peer.busy = true;
+  peer.entropyFailed = false;
+  try {
+    return call();
+  } catch (error) {
+    retireWasm(peer);
+    eraseInputs();
+    throw error;
+  } finally {
+    peer.busy = false;
+  }
+}
+
+export function fixedByteView(source, length) {
+  return new Uint8Array(byteBuffer.call(source), byteOffset.call(source), length);
+}
