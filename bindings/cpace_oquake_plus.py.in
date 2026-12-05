@@ -1,0 +1,421 @@
+# Synchronous CPaceOQUAKE+ peer binding to the native Zig ABI.
+from contextlib import contextmanager
+import ctypes
+import os
+from threading import Lock
+
+
+__all__ = ["create_initiator", "create_responder"]
+_MISSING = object()
+
+
+class _View(ctypes.Structure):
+    _fields_ = (("ptr", ctypes.c_void_p), ("len", ctypes.c_size_t))
+
+
+class _Inputs(ctypes.Structure):
+    _fields_ = (("user", _View), ("server", _View), ("password", _View),
+                ("workspace", ctypes.c_void_p))
+
+
+def _load_library(library_path):
+    api = ctypes.CDLL(os.fspath(library_path))
+    api.cpace_wipe.argtypes = (ctypes.c_void_p, ctypes.c_size_t)
+    api.cpace_wipe.restype = None
+    return api
+
+
+def _load_api(library_path):
+    api = _load_library(library_path)
+    address = ctypes.c_void_p
+    inputs = ctypes.POINTER(_Inputs)
+    for function, arguments in (
+        (api.cpace_register, (inputs, address, address)),
+        (api.cpace_init, (inputs, _View, _View, address, address)),
+        (api.cpace_advance, (address, _View, address, address)),
+        (api.cpace_finish, (address, _View, address, address)),
+    ):
+        function.argtypes = arguments
+        function.restype = _View
+    api.cpace_take_key.argtypes = (address, address)
+    api.cpace_take_key.restype = ctypes.c_bool
+    return api
+
+
+def _load_responder_api(library_path):
+    api = _load_library(library_path)
+    address = ctypes.c_void_p
+    size = ctypes.c_size_t
+    accepted = ctypes.c_bool
+    for function, arguments, result in (
+        (api.cpace_server_size, (), size),
+        (api.cpace_server_alignment, (), size),
+        (api.cpace_server_register, (address, address, size, address, size, address, size), accepted),
+        (api.cpace_server_start, (address, address), size),
+        (api.cpace_server_respond, (address, address, size, address, size, address), size),
+        (api.cpace_server_advance, (address, address, size, address), size),
+        (api.cpace_server_finish, (address, address, size), accepted),
+    ):
+        function.argtypes = arguments
+        function.restype = result
+    return api
+
+
+def _byte_input(value, name):
+    if type(value) not in (bytes, bytearray):
+        raise TypeError(f"{name} must be bytes or bytearray")
+    return value
+
+
+@contextmanager
+def _bounded_input(value, name, limit):
+    with memoryview(_byte_input(value, name)) as view:
+        if view.nbytes > limit:
+            raise ValueError(f"{name} exceeds {limit} bytes")
+        yield view
+
+
+def _immutable_view(value):
+    return _View(ctypes.cast(value, ctypes.c_void_p).value, len(value)) if value else _View()
+
+
+@contextmanager
+def _borrow(value, name):
+    value = _byte_input(value, name)
+    if type(value) is bytes:
+        yield _immutable_view(value)
+        return
+
+    # Pin bytearrays before reading their length and keep the export through the C call.
+    with memoryview(value) as exported:
+        if not exported.nbytes:
+            yield _View()
+            return
+        storage = ctypes.c_uint8.from_buffer(exported)
+        try:
+            yield _View(ctypes.addressof(storage), exported.nbytes)
+        finally:
+            del storage
+
+
+class _AlignedBuffer:
+    def __init__(self, size, alignment):
+        self._storage = ctypes.create_string_buffer(size + alignment - 1)
+        base = ctypes.addressof(self._storage)
+        self.address = base + (-base % alignment)
+        self.size = size
+
+    def wipe(self, api):
+        api.cpace_wipe(self.address, self.size)
+
+
+class _Initiator:
+    def __init__(self, library_path, user_id, server_id, transport):
+        self._user_id = bytes(_byte_input(user_id, "user_id"))
+        self._server_id = bytes(_byte_input(server_id, "server_id"))
+        self._transport = transport
+        self._lock = Lock()
+        self._api = _load_api(library_path)
+        self._workspace = _AlignedBuffer(CPACE_WORKSPACE_SIZE, CPACE_WORKSPACE_ALIGNMENT)
+        self._packet = _AlignedBuffer(CPACE_PACKET_CAPACITY, CPACE_PACKET_ALIGNMENT)
+        # The C header declares opaque state storage as arrays of uint16_t.
+        state_size = CPACE_INIT_STATE_SIZE + CPACE_CONTINUE_STATE_SIZE + CPACE_FINISH_STATE_SIZE
+        self._states = _AlignedBuffer(state_size, ctypes.alignment(ctypes.c_uint16))
+        self._init_state = self._states.address
+        self._continue_state = self._init_state + CPACE_INIT_STATE_SIZE
+        self._finish_state = self._continue_state + CPACE_CONTINUE_STATE_SIZE
+        self._phase = "idle"
+
+    @contextmanager
+    def _exclusive(self, *, allow_closed=False):
+        # CDLL releases the GIL. Hold the lock through C calls and transport callbacks.
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("Invalid initiator state")
+        try:
+            if self._api is None and not allow_closed:
+                raise RuntimeError("Initiator is closed")
+            yield
+        finally:
+            self._lock.release()
+
+    def _require_phase(self, expected):
+        if self._phase != expected:
+            raise RuntimeError("Invalid initiator state")
+
+    def _reset(self):
+        self._states.wipe(self._api)
+        self._phase = "idle"
+
+    def _credentials(self, password):
+        return _Inputs(_immutable_view(self._user_id), _immutable_view(self._server_id),
+                       password, self._workspace.address)
+
+    def _packet_step(self, expected, next_phase, function, *args):
+        self._require_phase(expected)
+        packet = self._packet
+        try:
+            view = function(*args, packet.address)
+            if not view.ptr and not view.len:
+                raise RuntimeError("Initiator operation failed")
+            if (not view.ptr or not view.len or view.ptr < packet.address
+                    or view.ptr + view.len > packet.address + packet.size):
+                raise RuntimeError("Invalid packet view returned by native initiator")
+            output = bytearray((ctypes.c_uint8 * view.len).from_address(view.ptr))
+            self._phase = next_phase
+            return output
+        except BaseException:
+            self._reset()
+            raise
+        finally:
+            packet.wipe(self._api)
+
+    def _register(self, *, password):
+        with _borrow(password, "password") as secret:
+            inputs = self._credentials(secret)
+            salt = (ctypes.c_uint8 * CPACE_REGISTRATION_SALT_SIZE)()
+            try:
+                return self._packet_step("idle", "idle", self._api.cpace_register,
+                                         ctypes.byref(inputs), ctypes.addressof(salt))
+            finally:
+                self._api.cpace_wipe(ctypes.addressof(salt), CPACE_REGISTRATION_SALT_SIZE)
+
+    def _init(self, *, password, login_start, secret_context=b""):
+        with _borrow(password, "password") as secret, \
+             _borrow(login_start, "login_start") as start, \
+             _borrow(secret_context, "secret_context") as context:
+            inputs = self._credentials(secret)
+            return self._packet_step("idle", "waiting_for_msg2", self._api.cpace_init,
+                                     ctypes.byref(inputs), start, context, self._init_state)
+
+    def _advance(self, *, packet):
+        with _borrow(packet, "packet") as message:
+            return self._packet_step("waiting_for_msg2", "waiting_for_msg4",
+                                     self._api.cpace_advance, self._init_state,
+                                     message, self._continue_state)
+
+    def _finish(self, *, packet):
+        with _borrow(packet, "packet") as message:
+            return self._packet_step("waiting_for_msg4", "key_ready", self._api.cpace_finish,
+                                     self._continue_state, message, self._finish_state)
+
+    def step(self, action, **args):
+        """Run a native peer action and return a caller-owned bytearray."""
+        with self._exclusive():
+            if action == "register":
+                return self._register(**args)
+            if action == "init":
+                return self._init(**args)
+            if action == "advance":
+                return self._advance(**args)
+            if action == "finish":
+                return self._finish(**args)
+            raise TypeError("Unknown initiator action")
+
+    def _request(self, name):
+        self._require_phase("idle")
+        send = getattr(self._transport, name, None)
+        if not callable(send):
+            raise TypeError(f"Initiator transport must implement {name}()")
+        return send
+
+    def register(self, *, password):
+        """Send a registration record through the transport and wipe it after use."""
+        with self._exclusive():
+            send = self._request("register")
+            record = self._register(password=password)
+            with _borrow(record, "record") as view:
+                try:
+                    if send(record) is not True:
+                        raise RuntimeError("Registration rejected")
+                finally:
+                    self._api.cpace_wipe(view.ptr, view.len)
+
+    def auth(self, *, password, secret_context=b""):
+        """Complete authentication through the transport and clear local state."""
+        with self._exclusive():
+            send = self._request("auth")
+            _byte_input(password, "password")
+            _byte_input(secret_context, "secret_context")
+            try:
+                start = send("start", self._user_id)
+                msg1 = self._init(password=password, login_start=start, secret_context=secret_context)
+                msg3 = self._advance(packet=send("msg1", msg1))
+                msg5 = self._finish(packet=send("msg3", msg3))
+                if send("msg5", msg5) is not True:
+                    raise RuntimeError("Authentication rejected")
+            finally:
+                self._reset()
+
+    def take_key(self):
+        """Consume the key after the transport has confirmed acceptance of msg5."""
+        with self._exclusive():
+            self._require_phase("key_ready")
+            key = bytearray(CPACE_SESSION_KEY_SIZE)
+            with _borrow(key, "key") as view:
+                try:
+                    if not self._api.cpace_take_key(self._finish_state, view.ptr):
+                        raise RuntimeError("Initiator operation failed")
+                except BaseException:
+                    self._api.cpace_wipe(view.ptr, view.len)
+                    self._reset()
+                    raise
+            self._phase = "idle"
+            return key
+
+    def reset(self):
+        """Wipe the state for an abandoned manual exchange."""
+        with self._exclusive():
+            self._reset()
+
+    def close(self):
+        """Wipe and release the initiator-owned storage."""
+        with self._exclusive(allow_closed=True):
+            if self._api is None:
+                return
+            self._reset()
+            self._workspace.wipe(self._api)
+            self._packet.wipe(self._api)
+            self._workspace = self._packet = self._states = None
+            self._transport = self._api = None
+            self._user_id = self._server_id = b""
+
+    def __enter__(self):
+        with self._exclusive():
+            return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+
+def create_initiator(library_path, *, user_id, server_id, transport=None):
+    """Load the native initiator and allocate storage for its exchanges."""
+    return _Initiator(library_path, user_id, server_id, transport)
+
+
+class _Responder:
+    def __init__(self, backend):
+        self._backend = backend
+
+    def register(self, record):
+        return self._backend.register(_byte_input(record, "record"))
+
+    def auth(self, stage, packet):
+        packet = _byte_input(packet, "packet")
+        if stage == "start":
+            return self._backend.start(packet)
+        if stage == "msg1":
+            return self._backend.respond(packet)
+        if stage == "msg3":
+            return self._backend.advance(packet)
+        if stage == "msg5":
+            return self._backend.finish(packet)
+        raise TypeError("Unknown responder authentication stage")
+
+
+class _NativeResponder:
+    def __init__(self, library_path, user_id, server_id, secret_context):
+        with _bounded_input(user_id, "user_id", CPACE_MAX_IDENTITY_LEN) as user, \
+             _bounded_input(server_id, "server_id", CPACE_MAX_IDENTITY_LEN) as responder_id, \
+             _bounded_input(secret_context, "secret_context", CPACE_MAX_SECRET_CONTEXT_LEN) as context:
+            self._user_id = bytes(user)
+            self._server_id = bytes(responder_id)
+            self._lock = Lock()
+            self._api = _load_responder_api(library_path)
+            size = self._api.cpace_server_size()
+            alignment = self._api.cpace_server_alignment()
+            if not size or not alignment or (alignment & (alignment - 1)) or size % alignment:
+                raise RuntimeError("Invalid native responder state layout")
+            self._state = _AlignedBuffer(size, alignment)
+            self._packet = _AlignedBuffer(CPACE_PACKET_CAPACITY, CPACE_PACKET_ALIGNMENT)
+            self._secret_context = bytearray(context)
+
+    @contextmanager
+    def _exclusive(self, *, allow_closed=False):
+        # Responder calls mutate the opaque state while CDLL releases the GIL.
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("Invalid responder state")
+        try:
+            if self._api is None and not allow_closed:
+                raise RuntimeError("Responder is closed")
+            yield
+        finally:
+            self._lock.release()
+
+    def _reply(self, function, *args):
+        output = self._packet
+        try:
+            length = function(self._state.address, *args, output.address)
+            if length > output.size:
+                raise RuntimeError("Invalid packet length returned by native responder")
+            if length:
+                return bytearray((ctypes.c_uint8 * length).from_address(output.address))
+        except BaseException:
+            # An empty finish aborts any pending login and retains the registration.
+            self._api.cpace_server_finish(self._state.address, None, 0)
+            raise
+        finally:
+            output.wipe(self._api)
+        raise RuntimeError("Responder operation failed")
+
+    def register(self, record):
+        with self._exclusive(), _borrow(record, "record") as value:
+            user = _immutable_view(self._user_id)
+            responder_id = _immutable_view(self._server_id)
+            return self._api.cpace_server_register(
+                self._state.address, value.ptr, value.len, user.ptr, user.len,
+                responder_id.ptr, responder_id.len,
+            )
+
+    def auth(self, stage, packet):
+        with self._exclusive(), _borrow(packet, "packet") as message:
+            if stage == "start":
+                if packet != self._user_id:
+                    raise RuntimeError("Unknown user identity")
+                return self._reply(self._api.cpace_server_start)
+            if stage == "msg1":
+                with _borrow(self._secret_context, "secret_context") as context:
+                    return self._reply(
+                        self._api.cpace_server_respond, message.ptr, message.len, context.ptr, context.len,
+                    )
+            if stage == "msg3":
+                return self._reply(self._api.cpace_server_advance, message.ptr, message.len)
+            if stage == "msg5":
+                return self._api.cpace_server_finish(self._state.address, message.ptr, message.len)
+            raise TypeError("Unknown responder authentication stage")
+
+    def close(self):
+        """Wipe the registration, login state, packet storage and secret context."""
+        with self._exclusive(allow_closed=True):
+            if self._api is None:
+                return
+            self._state.wipe(self._api)
+            self._packet.wipe(self._api)
+            with _borrow(self._secret_context, "secret_context") as context:
+                if context.len:
+                    self._api.cpace_wipe(context.ptr, context.len)
+            self._state = self._packet = self._secret_context = self._api = None
+            self._user_id = self._server_id = b""
+
+    def __enter__(self):
+        with self._exclusive():
+            return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+
+def create_responder(library_path=_MISSING, *, user_id=_MISSING, server_id=_MISSING,
+                     secret_context=b"", backend=_MISSING):
+    """Load a native responder or adapt synchronous registration and login callbacks."""
+    native_options = user_id is not _MISSING or server_id is not _MISSING or secret_context != b""
+    if backend is not _MISSING:
+        if library_path is not _MISSING or native_options:
+            raise TypeError("Pass a backend or a native library path and identities")
+        return _Responder(backend)
+    if library_path is _MISSING:
+        raise TypeError("create_responder requires a backend or library path")
+    if not native_options and not isinstance(library_path, (str, bytes, os.PathLike)):
+        return _Responder(library_path)
+    if user_id is _MISSING or server_id is _MISSING:
+        raise TypeError("Native responder requires user_id and server_id")
+    return _NativeResponder(library_path, user_id, server_id, secret_context)

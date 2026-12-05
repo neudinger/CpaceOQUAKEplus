@@ -8,6 +8,7 @@ const LazyPath = std.Build.LazyPath;
 const Step = std.Build.Step;
 const module_name = "CpaceOQUAKEplus";
 const artifact_prefix = "cpace_oquake_plus";
+const python_module = artifact_prefix ++ ".py";
 const reference_filters: []const []const u8 = &.{
     "padding interval covers",
     "sampler storage wipes",
@@ -53,7 +54,8 @@ pub fn build(builder: *std.Build) void {
     const generator = addExe(host, "generate-bindings", "bindings/generate.zig");
     const generate = builder.addRunArtifact(generator);
     const header = generate.addOutputFileArg(artifact_prefix ++ ".h");
-    addNativeBinding(library, native_peer, header);
+    const python = generate.addOutputFileArg(python_module);
+    addNativeBinding(library, native_peer, header, python);
 
     const vectors = withProtocol(library, "tests/zig/test_draft04_vectors.zig");
     vectors.addImport("flatzz", runtime);
@@ -118,7 +120,7 @@ fn withProtocol(library: *Module, source: []const u8) *Module {
     });
 }
 
-fn addNativeBinding(library: *Module, peer: *Compile, header: LazyPath) void {
+fn addNativeBinding(library: *Module, peer: *Compile, header: LazyPath, python: LazyPath) void {
     const builder = library.owner;
     const artifact = builder.addLibrary(.{
         .name = artifact_prefix,
@@ -127,12 +129,14 @@ fn addNativeBinding(library: *Module, peer: *Compile, header: LazyPath) void {
     });
     artifact.root_module.link_libc = true;
     artifact.installHeader(header, artifact_prefix ++ ".h");
-    const install = builder.step("c-api", "Install the native C library and header");
+    const install = builder.step("c-api", "Install native C and Python bindings");
     install.dependOn(&builder.addInstallArtifact(artifact, .{}).step);
+    install.dependOn(&builder.addInstallFile(python, "python/" ++ python_module).step);
 
     const tests = builder.step("test-c-api", "Test the native API from C and Python");
     const python_cmd = &.{ "python3", "-B" };
     scriptTest(tests, python_cmd, "tests/python/test_c_api.py", .{ artifact, peer });
+    scriptTest(tests, python_cmd, "tests/python/test_python_peer.py", .{ python, artifact, peer });
     const smoke = builder.createModule(.{
         .target = library.resolved_target,
         .optimize = library.optimize,

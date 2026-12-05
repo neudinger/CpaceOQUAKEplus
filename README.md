@@ -21,7 +21,7 @@ zig version  # Expected: 0.17.0
 ## Build the bindings
 
 ```sh
-zig build c-api        # Install the native library and C header
+zig build c-api        # Install the native library, C header and Python binding
 ```
 
 ## Run the checks
