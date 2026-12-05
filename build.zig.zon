@@ -16,6 +16,7 @@
         "draft-conformance.md",
         "draft-vos-cfrg-pqpake-04.html",
         "bindings",
+        "examples",
         "schemas",
         "src",
         "tests",

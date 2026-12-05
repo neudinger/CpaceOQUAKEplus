@@ -3,6 +3,8 @@
 const std = @import("std");
 const flatzz = @import("flatzz");
 const protocol = @import("CpaceOQUAKEplus");
+const exchange = @import("flatbuffer_exchange");
+const test_packets = @import("test_packets");
 const vector = @import("draft04_fixtures.zig").cpace_plus;
 
 const HandshakeFrame = protocol.HandshakeFrame;
@@ -195,6 +197,10 @@ test "handshake frames enforce the exact packet size limit" {
         try HandshakeFrame.verify(table, .{});
         try testing.expectError(error.InvalidFrame, frame_codec.decode(&packet, message.phase));
     }
+}
+
+test "the exchange stops at the first handoff on a truncated frame" {
+    try test_packets.expectFirstPacketRejected(exchange.main, init_frame[0 .. init_frame.len - 1]);
 }
 
 test "LoginStart borrows a fixed salt and a bounded session identifier" {

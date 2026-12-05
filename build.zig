@@ -1,4 +1,4 @@
-//! Defines the Zig package and its tests.
+//! Builds the draft-04 library, exchange examples, and protocol tests.
 //! test-reference adds an independent Python check of the Kemeleon arithmetic.
 
 const std = @import("std");
@@ -24,7 +24,6 @@ pub fn build(builder: *std.Build) void {
         .target = builder.standardTargetOptions(.{}),
         .optimize = builder.standardOptimizeOption(.{}),
     });
-
     const flatzz = flatzzFor(.schema_tools, library);
     if (builder.graph.needed_lazy_dependencies.count() != 0) return;
     const wasm32 = builder.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
@@ -62,9 +61,35 @@ pub fn build(builder: *std.Build) void {
     addNativeBinding(library, native_peer, header, python);
     addWasmBindings(wasm, native_peer, runtime_js);
 
+    const framed = addExe(library, artifact_prefix ++ "_flatbuffer_exchange", "examples/zig/flatbuffer_exchange.zig");
     const vectors = withProtocol(library, "tests/zig/test_draft04_vectors.zig");
-    vectors.addImport("flatzz", runtime);
+    const packets = builder.createModule(.{
+        .root_source_file = builder.path("tests/zig/test_packets.zig"),
+    });
+    for ([_]*Module{ framed.root_module, vectors }) |root| {
+        root.addImport("flatzz", runtime);
+        root.addImport("test_packets", packets);
+    }
+    vectors.addImport("flatbuffer_exchange", framed.root_module);
+
     const tests = builder.step("test", "Run tests");
+    const raw = addExe(library, artifact_prefix ++ "_raw_exchange", "examples/zig/raw_exchange.zig");
+    const peer = addExe(library, artifact_prefix ++ "_peer_exchange", "examples/zig/peer_exchange.zig");
+    inline for (.{
+        .{ raw, builder.step("run", "Run the draft-04 exchange") },
+        .{ framed, builder.step("run-flatbuffer", "Run the exchange over FlatBuffers") },
+        .{ peer, builder.step("run-peers", "Register once and run two logins") },
+    }) |entry| {
+        const example, const step = entry;
+        builder.installArtifact(example);
+        const run = builder.addRunArtifact(example);
+        run.addPassthruArgs();
+        step.dependOn(&run.step);
+        step.dependOn(builder.getInstallStep());
+        tests.dependOn(&run.step);
+    }
+
+    // Unit tests call private code through compile-time hooks in the library.
     const unit = withProtocol(library, "tests/zig/unit.zig");
     library.addImport("test_suites", unit);
     const ref_step = builder.step(

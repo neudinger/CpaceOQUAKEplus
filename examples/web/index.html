@@ -1,0 +1,187 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPaceOQUAKE+ browser exchange</title>
+<h1>CPaceOQUAKE+ browser exchange</h1>
+<label for="view">View</label>
+<select id="view">
+  <option value="simple">Simple</option>
+  <option value="detail">Detailed</option>
+</select>
+<label for="transport">Transport</label>
+<select id="transport">
+  <option value="browser">In-browser Wasm responder</option>
+  <option value="http">HTTP server</option>
+</select>
+<form id="http-server-form" hidden>
+  <label for="http-server-url">HTTP server URL</label>
+  <input id="http-server-url" type="url" size="32" required>
+  <button type="submit">Apply</button>
+</form>
+<pre id="results" aria-live="polite">Running exchange…</pre>
+<pre id="trace" aria-label="Message trace" hidden></pre>
+
+<script type="module">
+import { createInitiator } from "./assets/cpace_oquake_plus/client.mjs";
+
+const defaultTransport = "browser";
+const defaultHttpServerUrl = location.origin;
+const byId = id => document.getElementById(id);
+const view = byId("view");
+const transportSelect = byId("transport");
+const results = byId("results");
+const trace = byId("trace");
+const params = new URLSearchParams(location.search);
+const useHttp = (params.get("transport") ?? defaultTransport) === "http";
+const detailed = params.get("view") === "detail";
+
+transportSelect.value = useHttp ? "http" : "browser";
+transportSelect.onchange = () => reloadWith("transport", transportSelect.value);
+view.value = detailed ? "detail" : "simple";
+view.onchange = () => reloadWith("view", view.value === "detail" ? "detail" : null);
+trace.hidden = !detailed;
+
+const origin = useHttp ? configureHttpOrigin() : defaultHttpServerUrl;
+await runDemo();
+
+// Replace one query parameter and keep the rest of the URL.
+function reloadWith(name, value) {
+  const url = new URL(location.href);
+  if (value === null) url.searchParams.delete(name);
+  else url.searchParams.set(name, value);
+  location.assign(url);
+}
+
+// Show the HTTP address field and remember the selected origin for this tab.
+function configureHttpOrigin() {
+  const form = byId("http-server-form");
+  const input = byId("http-server-url");
+  const key = "cpace_oquake_plus.demo.httpServerUrl";
+  let origin = defaultHttpServerUrl;
+  try {
+    // The old key can still hold an origin selected earlier in this tab.
+    origin = sessionStorage.getItem(key) ?? sessionStorage.getItem("cpace-demo.httpServerUrl") ?? origin;
+  } catch {
+    // Use the configured default if storage is unavailable.
+  }
+  input.value = origin;
+  form.hidden = false;
+  input.oninput = () => input.setCustomValidity("");
+  form.onsubmit = event => {
+    event.preventDefault();
+    const address = new URL(input.value);
+    if (!/^https?:$/.test(address.protocol) || address.href !== `${address.origin}/`) {
+      return showError("Enter an HTTP or HTTPS origin such as http://127.0.0.1:8000.");
+    }
+    try {
+      sessionStorage.setItem(key, address.origin);
+    } catch {
+      showError("The browser could not save the server URL for this tab.");
+      return;
+    }
+    reloadWith("transport", "http");
+  };
+  return origin;
+
+  function showError(message) {
+    input.setCustomValidity(message);
+    input.reportValidity();
+  }
+}
+
+// Adapt binary demo endpoints to the initiator's register and auth transport.
+function httpTransport(origin) {
+  let exchangeId;
+  return {
+    register: record => post("/register", record),
+    auth: (stage, packet) => post("/auth", packet, stage),
+  };
+
+  async function post(path, body, stage) {
+    const headers = { "Content-Type": "application/octet-stream" };
+    if (stage) {
+      headers["X-Auth-Stage"] = stage;
+      headers["X-Exchange-Id"] = exchangeId;
+    }
+    const response = await fetch(new URL(path, origin), { method: "POST", headers, body });
+    if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
+    if (path === "/register") {
+      exchangeId = response.headers.get("X-Exchange-Id");
+      if (!exchangeId) throw new Error("Missing exchange ID in registration response");
+    }
+    return response.status === 204 ? true : new Uint8Array(await response.arrayBuffer());
+  }
+}
+
+// Trace login packets for either transport without logging their contents.
+function traceTransport(transport) {
+  const replies = { start: "LoginStart", msg1: "msg2", msg3: "msg4" };
+  let round = 0;
+  return {
+    register: record => transport.register(record),
+    async auth(stage, packet) {
+      if (stage === "start") round++;
+      else log(trace, `Login ${round} | ${stage} | Initiator → Responder | ${packet.byteLength} bytes`);
+
+      const reply = await transport.auth(stage, packet);
+      const label = replies[stage];
+      if (label && reply instanceof Uint8Array) {
+        log(trace, `Login ${round} | ${label} | Responder → Initiator | ${reply.byteLength} bytes`);
+      }
+      return reply;
+    },
+  };
+}
+
+// Show the results and optional trace in the browser and console.
+function log(output, message) {
+  output.append(`${message}\n`);
+  console.log(message);
+}
+
+// Compile the requested role before its wrapper creates an instance.
+async function loadWasm(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`Could not load ${path}.`);
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+// Load the peers, register once, and authenticate twice.
+async function runDemo() {
+  const text = new TextEncoder();
+  const ids = { userId: text.encode("alice"), serverId: text.encode("bob") };
+  const password = text.encode("correct horse battery staple");
+  let initiator, responder;
+  try {
+    const initiatorWasm = await loadWasm("./assets/cpace_oquake_plus_client.wasm");
+    if (!useHttp) {
+      const { createResponder } = await import("./assets/cpace_oquake_plus/server.mjs");
+      const responderWasm = await loadWasm("./assets/cpace_oquake_plus_server.wasm");
+      responder = await createResponder(responderWasm, ids);
+    }
+    const transport = responder ?? httpTransport(origin);
+    initiator = await createInitiator(initiatorWasm, {
+      ...ids, transport: detailed ? traceTransport(transport) : transport,
+    });
+
+    await initiator.register({ password });
+    results.textContent = "";
+    log(results, "Registration stored.");
+    // Each login sends start, msg1, msg3, and msg5 in that order.
+    for (let round = 1; round <= 2; round++) {
+      await initiator.auth({ password });
+      log(results, `Login ${round} authenticated.`);
+    }
+  } catch (error) {
+    results.textContent = `Exchange failed. ${error.message}`;
+    console.error("Exchange failed.", error.message);
+  } finally {
+    password.fill(0);
+    try {
+      initiator?.close();
+    } finally {
+      responder?.close();
+    }
+  }
+}
+</script>

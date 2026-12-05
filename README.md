@@ -18,6 +18,37 @@ zvm use 0.17.0
 zig version  # Expected: 0.17.0
 ```
 
+## Run the Zig examples
+
+```sh
+zig build run-peers       # Register once and authenticate twice
+zig build run             # Exchange the five raw draft messages
+zig build run-flatbuffer  # Exchange the same messages in FlatBuffers
+zig build                 # Install all three examples in zig-out/bin/
+```
+
+[Zig example sources](examples/zig/)
+
+## Run the Python example
+
+The [Python example](examples/python/python_exchange.py) registers once and logs in twice using the native library.
+
+```sh
+zig build c-api
+PYTHONPATH=zig-out/python python3 examples/python/python_exchange.py zig-out/lib/libcpace_oquake_plus.dylib
+```
+
+On Linux, use `zig-out/lib/libcpace_oquake_plus.so`.
+
+## Run the browser example
+
+```sh
+./examples/web/build.sh           # Build both Wasm roles with zvm
+node examples/web/server.mjs      # Requires Node.js 22+
+```
+
+Open the [in-browser demo](http://127.0.0.1:8000/) to run both roles in the page, or the [HTTP demo](http://127.0.0.1:8000/?transport=http) to use the Node.js responder. See the [web example](examples/web/README.md) for the Python server option.
+
 ## Build the bindings
 
 ```sh
@@ -29,8 +60,10 @@ zig build wasm-server  # Install the responder Wasm module and createResponder()
 ## Run the checks
 
 ```sh
-zig build test            # Run protocol tests
+zig build test            # Zig tests, examples and published draft-04 vectors
 zig build test-reference  # Draft vectors and independent arithmetic checks (Python 3)
 zig build test-c-api      # Native C and Python integration tests (Python 3)
 zig build test-wasm       # Wasm role and native interoperability tests (Node.js 22+)
 ```
+
+Use `zig build --help` to list all steps and build options.
