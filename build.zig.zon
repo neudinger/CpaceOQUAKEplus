@@ -12,6 +12,7 @@
     .paths = .{
         "build.zig",
         "build.zig.zon",
+        "LICENSE",
         "README.md",
         "draft-conformance.md",
         "draft-vos-cfrg-pqpake-04.html",
