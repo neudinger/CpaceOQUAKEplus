@@ -1,6 +1,10 @@
 # CPaceOQUAKE+
 
-A password-authenticated key exchange library for stock Zig 0.17.0. It implements the preferred CPaceOQUAKE+ profile from [PQPAKE draft-04 §9.5.1](draft-vos-cfrg-pqpake-04.html#section-9.5.1). See [draft conformance](draft-conformance.md) for implementation limits and verification results.
+A password-authenticated key exchange library for stock Zig 0.17.0.
+
+It implements the preferred CPaceOQUAKE+ profile from [PQPAKE draft-04 §9.5.1](draft-vos-cfrg-pqpake-04.html#section-9.5.1).
+
+See [draft conformance](draft-conformance.md) for implementation limits and verification results.
 
 ## Install Zig 0.17.0 with zvm
 
@@ -42,12 +46,21 @@ On Linux, use `zig-out/lib/libcpace_oquake_plus.so`.
 
 ## Run the browser example
 
+Click the preview to open the live demo.
+
+[![Open the live CPaceOQUAKE+ demo](examples/web/demo-preview.png)](https://neudinger.github.io/CpaceOQUAKEplus-site/)
+
+To run both roles locally, build and serve the example.
+
 ```sh
-./examples/web/build.sh           # Build both Wasm roles with zvm
-node examples/web/server.mjs      # Requires Node.js 22+
+./examples/web/build.sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory examples/web
 ```
 
-Open the [in-browser demo](http://127.0.0.1:8000/) to run both roles in the page, or the [HTTP demo](http://127.0.0.1:8000/?transport=http) to use the Node.js responder. See the [web example](examples/web/README.md) for the Python server option.
+Open `http://127.0.0.1:8000/index.html`. The static server serves `examples/web/index.html` and its assets. Opening the file directly in Chrome blocks its JavaScript modules.
+
+To use a Node.js responder, run `node examples/web/server.mjs` as the server and open `http://127.0.0.1:8000/?transport=http`. \
+See the [web example instructions](examples/web/README.md) for the Python responder.
 
 ## Build the bindings
 
