@@ -48,7 +48,12 @@ On Linux, use `zig-out/lib/libcpace_oquake_plus.so`.
 
 Click the preview to open the live demo.
 
-[![Open the live CPaceOQUAKE+ demo](examples/web/demo-preview.png)](https://neudinger.github.io/CpaceOQUAKEplus-site/)
+<a href="https://neudinger.github.io/CpaceOQUAKEplus-site/">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="examples/web/demo-preview.png">
+    <img src="examples/web/demo-preview.gif" alt="Open the live CPaceOQUAKE+ demo">
+  </picture>
+</a>
 
 To run both roles locally, build and serve the example.
 
